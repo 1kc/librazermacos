@@ -27,6 +27,7 @@
 #include "razercommon.h"
 
 static struct razer_report razer_send_payload(IOUSBDeviceInterface **dev, struct razer_report *request_report);
+static IOReturn razer_send_payload_no_response(IOUSBDeviceInterface **dev, struct razer_report *request_report);
 
 bool is_blade_laptop(IOUSBDeviceInterface **usb_dev)
 {
@@ -1382,7 +1383,6 @@ ssize_t razer_attr_write_mode_custom(IOUSBDeviceInterface **usb_dev, const char 
     case USB_DEVICE_ID_RAZER_HUNTSMAN:
     case USB_DEVICE_ID_RAZER_CYNOSA_CHROMA:
     case USB_DEVICE_ID_RAZER_CYNOSA_CHROMA_PRO:
-    case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3:
     case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3_TK:
     case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3_PRO_WIRED:
     case USB_DEVICE_ID_RAZER_HUNTSMAN_MINI:
@@ -1410,6 +1410,11 @@ ssize_t razer_attr_write_mode_custom(IOUSBDeviceInterface **usb_dev, const char 
         report = razer_chroma_standard_matrix_effect_custom_frame(VARSTORE); // Possibly could use VARSTORE
         report.transaction_id.id = 0x3F;                                     // TODO move to a usb_device variable
         break;
+
+    case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3:
+        report = razer_chroma_extended_matrix_effect_custom_frame();
+        report.transaction_id.id = 0x1F;
+        return razer_send_payload_no_response(usb_dev, &report) == kIOReturnSuccess ? count : -1;
 
     default:
         report = razer_chroma_standard_matrix_effect_custom_frame(VARSTORE); // Possibly could use VARSTORE
@@ -1669,7 +1674,6 @@ ssize_t razer_attr_write_matrix_custom_frame(IOUSBDeviceInterface **usb_dev, con
         case USB_DEVICE_ID_RAZER_HUNTSMAN:
         case USB_DEVICE_ID_RAZER_CYNOSA_CHROMA:
         case USB_DEVICE_ID_RAZER_CYNOSA_CHROMA_PRO:
-        case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3:
         case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3_TK:
         case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3_PRO_WIRED:
         case USB_DEVICE_ID_RAZER_HUNTSMAN_MINI:
@@ -1692,6 +1696,17 @@ ssize_t razer_attr_write_matrix_custom_frame(IOUSBDeviceInterface **usb_dev, con
             report = razer_chroma_extended_matrix_set_custom_frame(row_id, start_col, stop_col, (unsigned char *)&buf[offset]);
             report.transaction_id.id = 0x9F;
             break;
+
+        case USB_DEVICE_ID_RAZER_BLACKWIDOW_V3:
+            // Asking this keyboard to respond to every row can hang its control endpoint
+            report = razer_chroma_extended_matrix_set_custom_frame(row_id, start_col, stop_col, (unsigned char *)&buf[offset]);
+            report.transaction_id.id = 0x1F;
+            if (razer_send_payload_no_response(usb_dev, &report) != kIOReturnSuccess)
+            {
+                return -1;
+            }
+            offset += row_length;
+            continue;
 
         case USB_DEVICE_ID_RAZER_DEATHSTALKER_CHROMA:
             report = razer_chroma_misc_one_row_set_custom_frame(start_col, stop_col, (unsigned char *)&buf[offset]);
@@ -1815,4 +1830,18 @@ static struct razer_report razer_send_payload(IOUSBDeviceInterface **dev, struct
     }
 
     return response_report;
+}
+
+/**
+ * Send to device without asking for a response. Only for BlackWidow V3 custom frames,
+ * which use report index 0x03.
+ */
+static IOReturn razer_send_payload_no_response(IOUSBDeviceInterface **dev, struct razer_report *request_report)
+{
+    request_report->crc = razer_calculate_crc(request_report);
+
+    IOReturn retval = razer_send_control_msg(dev, request_report, 0x03);
+    usleep(RAZER_BLACKWIDOW_CHROMA_WAIT_MIN_US);
+
+    return retval;
 }

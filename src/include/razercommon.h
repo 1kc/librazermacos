@@ -21,6 +21,9 @@
 /* Each USB report has 90 bytes*/
 #define RAZER_USB_REPORT_LEN 0x5A
 
+/* How long to wait for a control request before giving up */
+#define RAZER_USB_TIMEOUT_MS 250
+
 // LED STATE
 #define OFF 0x00
 #define ON  0x01

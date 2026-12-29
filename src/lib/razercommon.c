@@ -10,6 +10,27 @@
 #include "razercommon.h"
 
 /**
+ * Issue a control request that gives up quickly. DeviceRequest waits 5 seconds
+ * when a device stops answering, which blocks the caller for all that time.
+ * Devices are opened with kIOUSBDeviceInterfaceID182, which has DeviceRequestTO.
+ */
+static IOReturn razer_device_request(IOUSBDeviceInterface **dev, IOUSBDevRequest *request) {
+    IOUSBDevRequestTO request_to = {
+        .bmRequestType = request->bmRequestType,
+        .bRequest = request->bRequest,
+        .wValue = request->wValue,
+        .wIndex = request->wIndex,
+        .wLength = request->wLength,
+        .pData = request->pData,
+        .noDataTimeout = RAZER_USB_TIMEOUT_MS,
+        .completionTimeout = RAZER_USB_TIMEOUT_MS,
+    };
+    IOUSBDeviceInterface182 **dev182 = (IOUSBDeviceInterface182 **)dev;
+
+    return (*dev182)->DeviceRequestTO(dev182, &request_to);
+}
+
+/**
  * Send USB control report to the keyboard
  * USUALLY index = 0x02
  * FIREFLY is 0
@@ -24,7 +45,7 @@ IOReturn razer_send_control_msg(IOUSBDeviceInterface **dev, void const *data, ui
     request.wLength = RAZER_USB_REPORT_LEN;
     request.pData = (void*)data;
     
-    return (*dev)->DeviceRequest(dev, &request);
+    return razer_device_request(dev, &request);
 }
 
 
@@ -70,7 +91,7 @@ IOReturn razer_get_usb_response(IOUSBDeviceInterface **dev, uint report_index, s
     request.wLength = RAZER_USB_REPORT_LEN;
     request.pData = buffer;
     
-    retval = (*dev)->DeviceRequest(dev, &request);
+    retval = razer_device_request(dev, &request);
     
     if(retval != kIOReturnSuccess) {
         printf("razer_get_usb_response failed\n");
@@ -168,5 +189,5 @@ IOReturn razer_send_control_msg_old_device(IOUSBDeviceInterface **dev, void cons
     request.wLength = report_size;
     request.pData = (void*)data;
 
-    return (*dev)->DeviceRequest(dev, &request);
+    return razer_device_request(dev, &request);
 }
